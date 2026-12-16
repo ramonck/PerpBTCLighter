@@ -11,29 +11,50 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<main>
-  <header>
-    <div>
-      <h1>perpbtclighter · Lighter BTC/USDC</h1>
-      <h2 id="title" data-i18n="loading">Carregando…</h2>
-      <div class="sub" id="generated"></div>
-    </div>
-    <div class="controls">
-      <div class="lang" role="group" aria-label="Idioma / Language / Idioma">
-        <button type="button" data-lang="pt">PT</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+<a class="skip" href="#main" data-i18n="skip">Pular para o conteúdo</a>
+<header class="hero">
+  <canvas id="hero-canvas" aria-hidden="true"></canvas>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+  <div class="hero-in">
+    <div class="top">
+      <span class="brand">PerpBTCLighter</span>
+      <div class="top-right">
+        <span class="pill" id="status-pill" role="status"><i class="pill-dot"></i><span id="status-text">…</span></span>
+        <div class="lang" role="group" aria-label="Idioma / Language / Idioma">
+          <button type="button" data-lang="pt">PT</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+        </div>
       </div>
-      <nav class="nav">
-        <button type="button" id="refresh" class="refresh" data-i18n="refresh">Atualizar agora</button>
-        <a id="prev" href="#" data-i18n="nav.prev">‹ Anterior</a>
-        <a id="today" href="#" data-i18n="nav.today">Hoje</a>
-        <a id="next" href="#" data-i18n="nav.next">Próximo ›</a>
-      </nav>
-      <div class="sub refresh-msg" id="refresh-msg" role="status" aria-live="polite"></div>
     </div>
-  </header>
-  <p class="notes warn" id="note" hidden></p>
-  <section class="tiles" id="tiles"></section>
-  <section class="manual" id="manual" hidden>
+    <div class="hero-grid">
+      <div>
+        <p class="eyebrow">BTC/USDC · Lighter · EMA + UT Bot</p>
+        <h1 id="title" data-i18n="loading">Carregando…</h1>
+        <div class="sub" id="generated"></div>
+        <div class="chips" id="signal-chips" aria-label="Signal"></div>
+      </div>
+      <div class="controls">
+        <nav class="nav" aria-label="Day">
+          <button type="button" id="refresh" class="refresh"><span class="spin" aria-hidden="true"></span><span data-i18n="refresh">Atualizar agora</span></button>
+          <a id="prev" href="#" data-i18n="nav.prev">‹ Anterior</a>
+          <a id="today" href="#" data-i18n="nav.today">Hoje</a>
+          <a id="next" href="#" data-i18n="nav.next">Próximo ›</a>
+        </nav>
+        <div class="sub refresh-msg" id="refresh-msg" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <p class="notes warn" id="note" role="alert" hidden></p>
+  <section class="position card glass" id="position" hidden aria-live="off"></section>
+  <section class="tiles" id="tiles" aria-label="Summary">
+    <div class="tile skeleton" aria-hidden="true"></div>
+    <div class="tile skeleton" aria-hidden="true"></div>
+    <div class="tile skeleton" aria-hidden="true"></div>
+    <div class="tile skeleton" aria-hidden="true"></div>
+  </section>
+  <section class="manual card glass" id="manual" hidden>
     <h3 data-i18n="manual.title">Operação manual</h3>
     <p class="sub" data-i18n="manual.help">Os botões seguem a direção da EMA. O bot envia a ordem no próximo ciclo; o stop continua valendo. Pausar bloqueia novas entradas até retomar.</p>
     <div class="manual-row">
@@ -45,10 +66,10 @@
       <button type="button" id="manual-resume" class="manual-btn resume" data-i18n="manual.resume">Retomar entradas</button>
       <button type="button" id="manual-stop" class="manual-btn stop" data-i18n="manual.stop">Parar (fechar + pausar)</button>
     </div>
-    <div class="sub" id="manual-msg" role="status" aria-live="polite"></div>
+    <div class="sub manual-msg" id="manual-msg" role="status" aria-live="polite"></div>
   </section>
-  <div class="card" id="now" hidden><h3 data-i18n="card.now">Agora</h3><div id="now-body"></div></div>
-  <div class="card">
+  <div class="card glass" id="now" hidden><h3 data-i18n="card.now">Agora</h3><div id="now-body"></div></div>
+  <div class="card glass reveal">
     <h3 data-i18n="card.price">Preço e sinal EMA (velas de 15 min)</h3>
     <div class="chart-wrap" id="price"></div>
     <div class="legend">
@@ -59,12 +80,16 @@
       <span><b class="dot">●</b> <span data-i18n="legend.close">fechamento</span></span>
     </div>
   </div>
-  <div class="card"><h3 data-i18n="card.timeline">Linha do tempo</h3><div id="timeline"></div></div>
-  <div class="card">
+  <div class="card glass reveal"><h3 data-i18n="card.timeline">Linha do tempo</h3><div id="timeline"></div></div>
+  <div class="card glass reveal">
+    <h3 data-i18n="card.equity">Curva de resultado acumulado</h3>
+    <div class="chart-wrap" id="equity"></div>
+  </div>
+  <div class="card glass reveal">
     <h3><span data-i18n="card.bars">Resultado realizado por dia</span> <span class="hint" data-i18n="card.bars.hint">(clique numa barra para abrir o dia)</span></h3>
     <div class="chart-wrap" id="bars"></div>
   </div>
-  <div class="card days">
+  <div class="card glass days reveal">
     <h3><span data-i18n="card.weeks">Resultado por semana</span> <span class="hint" data-i18n="card.weeks.hint">(segunda a domingo)</span></h3>
     <div class="scroll">
     <table>
@@ -76,7 +101,7 @@
     </table>
     </div>
   </div>
-  <div class="card days">
+  <div class="card glass days reveal">
     <h3 data-i18n="card.history">Histórico</h3>
     <div class="scroll">
     <table>
