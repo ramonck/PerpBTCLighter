@@ -327,13 +327,21 @@ class Bot:
         self._stop_checked_at = time.time()
         print(f'{now()} Native stop placed at {trigger:.1f} (order {order_index})', flush=True)
 
-    def find_stop_order(self, client_order_index):
-        """Resolve the exchange order_index of our stop from open orders."""
-        for order in self.client.open_orders():
-            if client_order_index is not None and order.get('client_order_index') == client_order_index:
-                return order.get('order_index')
-            if order.get('reduce_only') and 'STOP' in str(order.get('type', '')).upper():
-                return order.get('order_index')
+    def find_stop_order(self, client_order_index, attempts=4, delay=0.75):
+        """Resolve the exchange order_index of our stop from open orders.
+
+        A just-sent stop can take a moment to appear in the active orders, so
+        the lookup retries briefly; an unresolved index is resolved later by
+        the liveness check (matching client_order_index).
+        """
+        for attempt in range(attempts):
+            for order in self.client.open_orders():
+                if client_order_index is not None and order.get('client_order_index') == client_order_index:
+                    return order.get('order_index')
+                if order.get('reduce_only') and 'STOP' in str(order.get('type', '')).upper():
+                    return order.get('order_index')
+            if attempt + 1 < attempts:
+                time.sleep(delay)
         return None
 
     def stop_live(self, force=False):
@@ -489,10 +497,14 @@ class Bot:
             self.pos = account['position']
             self.balance = account['free_usdc']
             self._balance_at = time.time()
-        except LighterError:
+        except LighterError as error:
             if not check:
                 raise
-            self.pos, self.balance = None, None  # --check without credentials: public data only
+            # --check without credentials: public data only. With credentials,
+            # a failed read is reported instead of silently looking "flat".
+            self.pos, self.balance = None, None
+            has_credentials = getattr(self.client, '_has_credentials', None)
+            self.account_error = str(error) if has_credentials and has_credentials() else None
         self.position_observed = True
         cutoff = int(time.time() * 1000) // STEP * STEP
         if self.point is None or cutoff != self.point.time:
@@ -512,11 +524,16 @@ class Bot:
                     raise
         side, desired = self.point.side, self.desired()
         if check:
-            print(json.dumps(dict(market=self.market, price=self.price, position=self.pos,
-                                  usdc=self.balance, next_margin=self.entry_margin(),
+            report = dict(market=self.market, price=self.price, position=self.pos,
+                          usdc=self.balance, next_margin=self.entry_margin(),
                                   leverage=self.leverage, signal=side,
-                                  ut_side=self.point.ut_side, desired=desired,
-                                  paused=bool(self.state.get('paused')))))
+                          ut_side=self.point.ut_side, desired=desired,
+                          paused=bool(self.state.get('paused')),
+                          account='ok' if self.position_observed and self.balance is not None
+                          else ('error' if getattr(self, 'account_error', None) else 'no credentials'))
+            if getattr(self, 'account_error', None):
+                report['account_error'] = self.account_error
+            print(json.dumps(report))
             self.status('Check only; no orders sent')
             return
         self.refresh_entry_block()
@@ -705,7 +722,12 @@ def main():
     args = parser.parse_args()
     bot = Bot(args)
     if args.check:
-        bot.run_once(check=True)
+        try:
+            bot.run_once(check=True)
+        finally:
+            close = getattr(bot.client, 'close', None)
+            if close:
+                close()
         return
     observe_first = True
     while True:
