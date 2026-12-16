@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PerpBTCLighter · EMA + UT Bot trend bot for the BTC perpetual on Lighter</title>
+<meta name="description" content="Open-source Python bot that trades the BTC perpetual on Lighter with an EMA confirm-2 trend rule, UT Bot 30m timing, and a native stop that moves to breakeven and trails — free to readjust, no gas.">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#how" data-i18n="skip">Skip to content</a>
+<header class="hero">
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+  <canvas id="particles" aria-hidden="true"></canvas>
+  <nav class="top">
+    <span class="brand">PerpBTCLighter</span>
+    <div class="top-right">
+      <a class="gh" href="https://github.com/ramonck/PerpBTCLighter" data-i18n="nav.github">View on GitHub</a>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en">EN</button><button type="button" data-lang="pt">PT</button><button type="button" data-lang="es">ES</button>
+      </div>
+    </div>
+  </nav>
+  <div class="hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow rise" style="--d:.05s" data-i18n="hero.eyebrow">Open source · Python · Lighter · No gas, no trading fees</p>
+      <h1 class="rise" style="--d:.15s"><span data-i18n="hero.title.a">BTC trend-following with a stop that </span><span class="grad" data-i18n="hero.title.b">trails for free.</span></h1>
+      <p class="lede rise" style="--d:.25s" data-i18n="hero.lede">The EMA trend picks the side, the UT Bot 30m wave picks the timing. Every entry carries a native stop that moves to breakeven at +1% and then trails 0.5% behind the best price — readjusted in place, because on Lighter stop moves cost nothing.</p>
+      <div class="cta rise" style="--d:.35s">
+        <a class="btn primary" href="https://github.com/ramonck/PerpBTCLighter" data-i18n="hero.cta">Get the code</a>
+        <a class="btn" href="#playground" data-i18n="hero.cta2">Try the stop playground</a>
+      </div>
+      <div class="stats rise" style="--d:.45s">
+        <div class="stat"><span class="v" data-count="96">0</span><span class="k" data-i18n="stat.tests">offline tests</span></div>
+        <div class="stat"><span class="v" data-count="0.5" data-decimals="1" data-suffix="%">0</span><span class="k" data-i18n="stat.trail">trailing stop</span></div>
+        <div class="stat"><span class="v" data-count="10" data-suffix="x">0</span><span class="k" data-i18n="stat.lev">isolated leverage</span></div>
+        <div class="stat"><span class="v" data-count="15" data-suffix="m">0</span><span class="k" data-i18n="stat.candles">signal candles</span></div>
+      </div>
+    </div>
+    <figure class="hero-chart rise" style="--d:.3s">
+      <canvas id="hero-canvas" role="img" aria-label="Animated illustration: BTC price with EMA bands, UT Bot timing, long/short/flat shading and a trailing stop"></canvas>
+      <figcaption>
+        <span><i class="sw long"></i><span data-i18n="legend.long">Long</span></span>
+        <span><i class="sw short"></i><span data-i18n="legend.short">Short</span></span>
+        <span><i class="sw flat"></i><span data-i18n="legend.flat">Flat (bounce)</span></span>
+        <span><i class="sw stop"></i><span data-i18n="legend.stop">Trailing stop</span></span>
+        <span class="muted" data-i18n="legend.note">Illustration — simulated price path, not market data.</span>
+      </figcaption>
+    </figure>
+  </div>
+  <div class="ticker" aria-hidden="true"><div class="ticker-track" id="ticker-track"></div></div>
+</header>
+
+<main>
+  <section id="how" class="section reveal">
+    <h2 data-i18n="how.title">How it works</h2>
+    <p class="sub" data-i18n="how.sub">Two signals must agree before money moves. Everything else is protection.</p>
+    <ol class="steps">
+      <li><b data-i18n="how.1.t">Read the trend</b><span data-i18n="how.1.d">1500 closed 15-min BTC candles from Aster; Heikin-Ashi EMA21 high/low bands with a slope filter, confirmed by 2 consecutive closed candles, a 1h gate on short-to-long flips, and a reversal-deferral filter.</span></li>
+      <li><b data-i18n="how.2.t">Time it with UT Bot</b><span data-i18n="how.2.d">The UT Bot 2026 wave on 30m candles decides timing: a position is held only while it agrees with the EMA side. Countertrend bounces exit to flat and re-enter when the wave realigns.</span></li>
+      <li><b data-i18n="how.3.t">Enter protected</b><span data-i18n="how.3.d">IOC market entry with a 0.5% worst-price bound, sized max(50 USDC, 60% of free balance) at 10x isolated. A native reduce-only stop is placed immediately — if it can't be, the position closes itself.</span></li>
+      <li><b data-i18n="how.4.t">Let the stop evolve</b><span data-i18n="how.4.d">Initial stop 1% from entry. At +1% it jumps to breakeven, then trails 0.5% behind the best price, ratcheting only — modified in place whenever it improves, checked every 5-second loop.</span></li>
+    </ol>
+  </section>
+
+  <section class="section phases-section">
+    <h2 data-i18n="ph.title">One trade, six phases</h2>
+    <p class="sub" data-i18n="ph.sub">Scroll — the chart follows the lifecycle of a position.</p>
+    <div class="phases">
+      <figure class="phase-chart card">
+        <canvas id="phase-canvas" role="img" aria-label="Chart highlighting the current strategy phase"></canvas>
+        <figcaption class="muted" data-i18n="legend.note">Illustration — simulated price path, not market data.</figcaption>
+      </figure>
+      <div class="phase-steps">
+        <article class="phase-step" data-phase="0"><span class="phase-n">01</span><h3 data-i18n="ph.1.t">Trend read</h3><p data-i18n="ph.1.d">Closed 15m candles build Heikin-Ashi EMA21 bands. Price above the rising upper band for 2 closes: bias long. Below the falling lower band: bias short.</p></article>
+        <article class="phase-step" data-phase="1"><span class="phase-n">02</span><h3 data-i18n="ph.2.t">UT timing</h3><p data-i18n="ph.2.d">The UT Bot 30m wave must agree. A bounce against the trend flips the desired state to flat — the bot steps aside instead of fighting the wave.</p></article>
+        <article class="phase-step" data-phase="2"><span class="phase-n">03</span><h3 data-i18n="ph.3.t">Protected entry</h3><p data-i18n="ph.3.d">EMA and UT align: IOC market entry at max(50 USDC, 60% of free), 10x isolated, native reduce-only stop 1% away placed immediately — or the position closes itself.</p></article>
+        <article class="phase-step" data-phase="3"><span class="phase-n">04</span><h3 data-i18n="ph.4.t">Breakeven lock</h3><p data-i18n="ph.4.d">At +1% in profit the stop jumps to the entry price. From here the trade can no longer lose (spread and slippage aside).</p></article>
+        <article class="phase-step" data-phase="4"><span class="phase-n">05</span><h3 data-i18n="ph.5.t">Trailing ratchet</h3><p data-i18n="ph.5.d">The stop now trails 0.5% behind the best price, modified in place whenever it improves — free on Lighter, checked every 5 seconds, never loosening.</p></article>
+        <article class="phase-step" data-phase="5"><span class="phase-n">06</span><h3 data-i18n="ph.6.t">Exit &amp; reset</h3><p data-i18n="ph.6.d">Signal flips, bounce exit, or the trailing stop catches a reversal. After a stop-out the same side stays blocked until the signal resets through flat.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section id="playground" class="section reveal">
+    <h2 data-i18n="pg.title">Stop playground</h2>
+    <p class="sub" data-i18n="pg.sub">Drag the sliders and watch the rule re-run over a synthetic price path. This is an illustration of the mechanics — the documented 125-day backtest is below.</p>
+    <div class="card pg">
+      <div class="pg-controls">
+        <div class="pg-presets" role="group" aria-label="Presets">
+          <button type="button" class="chip" data-preset="stop" data-i18n="pg.p1">Stop only</button>
+          <button type="button" class="chip" data-preset="be" data-i18n="pg.p2">Breakeven only</button>
+          <button type="button" class="chip active" data-preset="trail" data-i18n="pg.p3">Breakeven + trail 0.5%</button>
+        </div>
+        <label class="slider"><span><span data-i18n="pg.stop">Initial stop</span> <b id="pg-stop-v">1.0%</b></span>
+          <input type="range" id="pg-stop" min="0.3" max="2" step="0.1" value="1"></label>
+        <label class="slider"><span><span data-i18n="pg.be">Breakeven trigger</span> <b id="pg-be-v">1.0%</b></span>
+          <input type="range" id="pg-be" min="0" max="2" step="0.1" value="1"></label>
+        <label class="slider"><span><span data-i18n="pg.trail">Trail distance</span> <b id="pg-trail-v">0.5%</b></span>
+          <input type="range" id="pg-trail" min="0" max="1.5" step="0.1" value="0.5"></label>
+        <div class="pg-stats">
+          <div><span class="pg-k" data-i18n="pg.ret">Return (notional)</span><span class="pg-v" id="pg-ret">—</span></div>
+          <div><span class="pg-k" data-i18n="pg.dd">Max drawdown</span><span class="pg-v" id="pg-dd">—</span></div>
+          <div><span class="pg-k" data-i18n="pg.trades">Trades · win rate</span><span class="pg-v" id="pg-trades">—</span></div>
+        </div>
+        <p class="note" data-i18n="pg.note">Synthetic path, same EMA + UT desired-state rule, no fees or slippage. Drag breakeven on with trail at 0 and watch winners get shaken out; add the trail back and the equity curve smooths.</p>
+      </div>
+      <canvas id="pg-canvas" role="img" aria-label="Playground chart: synthetic price, trailing stop and equity curve"></canvas>
+    </div>
+  </section>
+
+  <section class="section reveal">
+    <h2 data-i18n="bt.title">Why breakeven + trailing here</h2>
+    <p class="sub" data-i18n="bt.sub">Backtest over ~125 days of BTC 15m candles, EMA confirm-2 + UT timing, return on notional. A backtest is an illustration of the rule, not a promise of future results.</p>
+    <div class="bt-grid">
+      <div class="card bt"><span class="bt-k" data-i18n="bt.1.k">1% stop only</span><span class="bt-v">+37.0%</span><span class="bt-d" data-i18n="bt.1.d">drawdown −6.8%</span><div class="bt-bar"><i style="--w:93%"></i></div></div>
+      <div class="card bt"><span class="bt-k" data-i18n="bt.2.k">Breakeven only</span><span class="bt-v">+23.1%</span><span class="bt-d" data-i18n="bt.2.d">shakes you out of winners</span><div class="bt-bar"><i style="--w:58%"></i></div></div>
+      <div class="card bt best"><span class="bt-k" data-i18n="bt.3.k">Breakeven + 0.5% trail</span><span class="bt-v pos">+39.6%</span><span class="bt-d" data-i18n="bt.3.d">drawdown −5.6% · what the bot runs</span><div class="bt-bar"><i style="--w:100%"></i></div></div>
+    </div>
+    <p class="note" data-i18n="bt.note">On venues where each stop move costs gas, breakeven-only is the usual compromise. On Lighter moves are free, so trailing is worth it.</p>
+    <div class="compare card">
+      <div class="compare-row compare-head"><span></span><span data-i18n="cmp.a">Gas-chain bot</span><span class="cmp-win" data-i18n="cmp.b">PerpBTCLighter</span></div>
+      <div class="compare-row"><span data-i18n="cmp.1.k">Moving the stop</span><span data-i18n="cmp.1.a">Pays gas every time</span><span data-i18n="cmp.1.b">Free — modify in place</span></div>
+      <div class="compare-row"><span data-i18n="cmp.2.k">Stop strategy</span><span data-i18n="cmp.2.a">Breakeven compromise</span><span data-i18n="cmp.2.b">Breakeven + 0.5% trailing ratchet</span></div>
+      <div class="compare-row"><span data-i18n="cmp.3.k">Trading fees</span><span data-i18n="cmp.3.a">Commission + keeper fees</span><span data-i18n="cmp.3.b">Zero fees, spread only</span></div>
+      <div class="compare-row"><span data-i18n="cmp.4.k">Operating it</span><span data-i18n="cmp.4.a">SSH and log files</span><span data-i18n="cmp.4.b">Report buttons + MCP chat control</span></div>
+    </div>
+  </section>
+
+  <section class="section reveal">
+    <h2 data-i18n="arch.title">Architecture</h2>
+    <p class="sub" data-i18n="arch.sub">One bot process holds the keys. Everything else talks to files.</p>
+    <div class="card arch-card">
+      <svg id="arch-svg" viewBox="0 0 920 300" role="img" aria-label="Architecture diagram: Aster candles feed the signal engine and bot, which trades on Lighter; report and MCP expose status and password-gated controls">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0L10 5L0 10z" fill="currentColor"></path>
+          </marker>
+        </defs>
+        <g class="arch-links">
+          <path id="l1" d="M170 70 H300"></path>
+          <path id="l2" d="M470 70 H600"></path>
+          <path id="l3" d="M685 105 V185 H470"></path>
+          <path id="l4" d="M385 105 V185"></path>
+          <path id="l5" d="M170 220 H300"></path>
+          <path id="l6" d="M600 220 H730"></path>
+        </g>
+        <g class="arch-dots">
+          <circle r="4"><animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#l1"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.2s" begin=".7s" repeatCount="indefinite"><mpath href="#l2"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="3s" begin=".4s" repeatCount="indefinite"><mpath href="#l3"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin="1s" repeatCount="indefinite"><mpath href="#l5"/></animateMotion></circle>
+          <circle r="4"><animateMotion dur="2.6s" begin=".2s" repeatCount="indefinite"><mpath href="#l6"/></animateMotion></circle>
+        </g>
+        <g class="arch-nodes">
+          <g><rect x="20" y="40" width="150" height="60" rx="12"></rect><text x="95" y="66">Aster</text><text class="arch-sub" x="95" y="86">BTC 15m candles</text></g>
+          <g><rect x="300" y="40" width="170" height="60" rx="12"></rect><text x="385" y="66">Signal engine</text><text class="arch-sub" x="385" y="86">EMA bands + UT Bot</text></g>
+          <g class="arch-hot"><rect x="600" y="40" width="170" height="60" rx="12"></rect><text x="685" y="66">Lighter</text><text class="arch-sub" x="685" y="86">BTC perp · native stop</text></g>
+          <g><rect x="300" y="190" width="170" height="60" rx="12"></rect><text x="385" y="216">Bot</text><text class="arch-sub" x="385" y="236">state machine · keys</text></g>
+          <g><rect x="20" y="190" width="150" height="60" rx="12"></rect><text x="95" y="216">Operator</text><text class="arch-sub" x="95" y="236">chat / buttons</text></g>
+          <g><rect x="600" y="190" width="170" height="60" rx="12"></rect><text x="685" y="216">Report + MCP</text><text class="arch-sub" x="685" y="236">no keys · password-gated</text></g>
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <section class="section reveal">
+    <h2 data-i18n="ops.title">Report, manual controls, MCP</h2>
+    <p class="sub" data-i18n="ops.sub">Watch it, override it, or just ask your AI assistant how it's doing.</p>
+    <div class="ops-grid">
+      <div class="chat card" id="chat" aria-label="Example MCP conversation">
+        <div class="chat-head"><span class="chat-dot"></span><span data-i18n="chat.title">Assistant · MCP connected</span></div>
+        <div class="bubble user" data-chat><span data-i18n="chat.1">How is the BTC bot?</span></div>
+        <div class="bubble bot" data-chat><span data-i18n="chat.2">Short 0.021 BTC from 42,610. Stop trailed to 42,388 (breakeven locked, +0.52% best). EMA short, UT short, desired short. Free: 84.20 USDC.</span></div>
+        <div class="bubble user" data-chat><span data-i18n="chat.3">Stop the BTC bot</span></div>
+        <div class="bubble tool" data-chat><code>stop_bot</code><span data-i18n="chat.4">password required — confirm to close + pause</span></div>
+        <div class="bubble bot" data-chat><span data-i18n="chat.5">Done. Position closed, entries paused until you say resume. Stop order cancelled, account flat.</span></div>
+      </div>
+      <div class="features ops-feats">
+        <div class="feat"><b data-i18n="ops.1.t">Daily report</b><span data-i18n="ops.1.d">Trilingual (EN/PT/ES) page: signal recomputed, trades, estimated PnL, live stop state — trigger, phase, best price.</span></div>
+        <div class="feat"><b data-i18n="ops.2.t">Password-gated buttons</b><span data-i18n="ops.2.d">Open, Close, Pause, Stop, Resume. Constant-time check, 5 wrong tries lock for 15 minutes, one command per 15 seconds.</span></div>
+        <div class="feat"><b data-i18n="ops.3.t">MCP server</b><span data-i18n="ops.3.d">Read status, signal and trades with a read-only token; send manual commands only with the control password on top.</span></div>
+        <div class="feat"><b data-i18n="ops.4.t">Keys stay put</b><span data-i18n="ops.4.d">Report and MCP processes hold no exchange credentials and sign nothing — they drop a command file; the bot applies its own checks.</span></div>
+        <div class="feat"><b data-i18n="ops.5.t">Fail-closed</b><span data-i18n="ops.5.d">No stop, no position. A vanished stop is re-placed once or the position closes. After a stop-out, the side blocks until the signal resets.</span></div>
+        <div class="feat"><b data-i18n="ops.6.t">Fast where it counts</b><span data-i18n="ops.6.d">Signal on candle close with keep-alive HTTP, trailing checked every 5s loop, position + balance in one call.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section reveal">
+    <h2 data-i18n="qs.title">Quickstart</h2>
+    <p class="sub" data-i18n="qs.sub">Read-only check first — it places no orders. Full instructions are in the README.</p>
+    <div class="card code-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab active" data-tab="install" data-i18n="qs.tab1">Install &amp; test</button>
+        <button type="button" role="tab" class="tab" data-tab="check" data-i18n="qs.tab2">API key &amp; check</button>
+        <button type="button" role="tab" class="tab" data-tab="systemd" data-i18n="qs.tab3">systemd</button>
+        <button type="button" class="copy" id="copy-btn" data-i18n="qs.copy">Copy</button>
+      </div>
+<pre class="tabpane active" data-pane="install"><code>git clone https://github.com/ramonck/PerpBTCLighter.git
+cd PerpBTCLighter
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests   # 96 offline tests</code></pre>
+<pre class="tabpane" data-pane="check"><code># 1. Create an API key (index 4-254) at app.lighter.xyz/apikeys
+# 2. Provision credential files, mode 600, outside the checkout:
+#    account-index · api-key-index · api-private-key
+export CREDENTIALS_DIRECTORY='/private/path/to/credentials'
+python lighter_bot.py --check   # read-only: signal, market, balance
+python lighter_bot.py --live    # margin 50/60%, 10x, stop 1%, BE 1%, trail 0.5%</code></pre>
+<pre class="tabpane" data-pane="systemd"><code># /etc/systemd/system/btclighter.service
+[Unit]
+Description=PerpBTCLighter BTC bot on Lighter
+After=network-online.target
+
+[Service]
+User=btclighter
+StateDirectory=btclighter
+LoadCredential=account-index:/etc/btclighter/account-index
+LoadCredential=api-key-index:/etc/btclighter/api-key-index
+LoadCredential=api-private-key:/etc/btclighter/api-private-key
+ExecStart=/opt/btclighter/.venv/bin/python /opt/btclighter/lighter_bot.py --live \
+  --manual-command-file /run/btclighter-refresh/control.json
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target</code></pre>
+      <a class="btn primary" href="https://github.com/ramonck/PerpBTCLighter#readme" data-i18n="qs.cta">Full setup in the README</a>
+    </div>
+  </section>
+
+  <section class="section reveal">
+    <div class="card disclaimer">
+      <h3 data-i18n="disc.title">Know the risks</h3>
+      <p data-i18n="disc.body">Experimental software that places real leveraged orders. A native stop does not guarantee the fill price and does not prevent every liquidation. At 60% margin and 10x, one stopped trade costs about 6% of the wallet, and consecutive stops compound. Backtest and playground figures are illustrations, not promises. This is not financial advice — run the read-only check, read the code, and only deploy money you can afford to lose.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span>PerpBTCLighter</span> · <a href="https://github.com/ramonck/PerpBTCLighter">github.com/ramonck/PerpBTCLighter</a>
+  · <span data-i18n="foot.risk">Trading perpetuals can lose your margin. Not financial advice.</span>
+</footer>
+</body>
+</html>
