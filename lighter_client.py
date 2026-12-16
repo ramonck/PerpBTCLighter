@@ -19,6 +19,7 @@ Design notes
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import threading
 import time
@@ -45,6 +46,10 @@ ISOLATED_MARGIN_MODE = 1
 # little early so a token never expires mid-request.
 _AUTH_TOKEN_TTL_SECONDS = 10 * 60
 _AUTH_TOKEN_REFRESH_AFTER_SECONDS = 8 * 60
+
+# Valid Lighter API key indices (0-3 are the web/mobile apps' keys; 255 is the
+# SDK's "default key" sentinel, never a real index).
+_MAX_API_KEY_INDEX = 254
 
 # Stop-loss execution bound: allow execution up to 0.5% through the trigger.
 _STOP_PRICE_BOUND_FRACTION = Decimal("0.005")
@@ -145,6 +150,13 @@ class LighterClient:
         account_api=None,
         order_api=None,
     ):
+        if api_key_index is not None and not 0 <= int(api_key_index) <= _MAX_API_KEY_INDEX:
+            raise LighterError(
+                f"api_key_index must be between 0 and {_MAX_API_KEY_INDEX}, got {api_key_index}"
+                " (are the account-index and api-key-index files swapped?)"
+            )
+        if account_index is not None and int(account_index) < 0:
+            raise LighterError(f"account_index must be >= 0, got {account_index}")
         self.account_index = account_index
         self.api_key_index = api_key_index
         self._api_private_key = api_private_key
@@ -158,6 +170,7 @@ class LighterClient:
         self._signer_instance = None
         self._account_api_instance = None
         self._order_api_instance = None
+        self._api_client_instance = None
 
         self._market_cache: dict | None = None
         self._auth_token: str | None = None
@@ -199,13 +212,36 @@ class LighterClient:
                     api_private_keys={self.api_key_index: self._api_private_key},
                 )
 
-            self._signer_instance = self._run(build())
+            try:
+                signer = self._run(build())
+            except LighterError:
+                raise
+            except Exception as exc:
+                raise LighterError(f"signer setup failed: {self._scrub(exc)}") from exc
+            # Fail fast with a clear message when the key does not belong to
+            # this account/index (instead of opaque errors on the first order).
+            error = signer.check_client() if hasattr(signer, "check_client") else None
+            if error:
+                self._close_quietly(signer)
+                raise LighterError(f"API key check failed: {self._scrub(error)}")
+            self._signer_instance = signer
         return self._signer_instance
 
     def _api_client(self):
-        import lighter  # lazy
+        """One shared SDK ApiClient, built on the client's event loop.
 
-        return lighter.ApiClient(lighter.Configuration(host=self.base_url))
+        ``lighter.ApiClient`` opens an aiohttp session in its constructor, which
+        requires a running event loop, and the session is bound to that loop;
+        every API coroutine therefore runs on the same loop via :meth:`_call`.
+        """
+        if self._api_client_instance is None:
+            import lighter  # lazy
+
+            async def build():
+                return lighter.ApiClient(lighter.Configuration(host=self.base_url))
+
+            self._api_client_instance = self._run(build())
+        return self._api_client_instance
 
     def _account_api(self):
         if self._injected_account_api is not None:
@@ -311,7 +347,11 @@ class LighterClient:
                 "(account_index, api_key_index, api_private_key)"
             )
         try:
-            result = self._signer().create_auth_token_with_expiry()
+            signer = self._signer()
+            if self.api_key_index is not None and self._injected_signer is None:
+                result = signer.create_auth_token_with_expiry(api_key_index=int(self.api_key_index))
+            else:
+                result = signer.create_auth_token_with_expiry()
         except LighterError:
             raise
         except Exception as exc:
@@ -336,12 +376,13 @@ class LighterClient:
 
     def _detailed_account(self):
         account_index = self._require_account_index()
-        token = self._auth_token_value()
         try:
-            result = self._account_api().account(
+            # AccountApi.account is a public endpoint (no auth parameter in the
+            # SDK) and a coroutine: run it on the client's loop.
+            result = self._call(
+                self._account_api().account,
                 by="index",
                 value=str(account_index),
-                authorization=token,
             )
         except LighterError:
             raise
@@ -406,10 +447,11 @@ class LighterClient:
         market_index = self.market()["market_index"]
         token = self._auth_token_value()
         try:
-            result = self._order_api().account_active_orders(
+            result = self._call(
+                self._order_api().account_active_orders,
                 authorization=token,
-                account_index=account_index,
-                market_id=market_index,
+                account_index=int(account_index),
+                market_id=int(market_index),
             )
         except LighterError:
             raise
@@ -467,6 +509,48 @@ class LighterClient:
         """
         future = asyncio.run_coroutine_threadsafe(coro, self._event_loop())
         return future.result(timeout=60)
+
+    def _call(self, method, *args, **kwargs):
+        """Call an SDK API method, awaiting it on the client's loop when async.
+
+        The real ``AccountApi`` / ``OrderApi`` methods are coroutines; injected
+        test doubles may be plain functions, so both are accepted.
+        """
+        result = method(*args, **kwargs)
+        if inspect.isawaitable(result):
+            result = self._run(result)
+        return result
+
+    @staticmethod
+    def _close_quietly(obj):
+        close = getattr(obj, "close", None)
+        if close is None:
+            return None
+        try:
+            return close()
+        except Exception:  # pragma: no cover - best effort on shutdown
+            return None
+
+    def close(self) -> None:
+        """Close the SDK HTTP sessions and stop the client's event loop."""
+        if self._loop is None:
+            return
+        for obj in (self._signer_instance, self._api_client_instance):
+            if obj is None:
+                continue
+            result = self._close_quietly(obj)
+            if inspect.isawaitable(result):
+                try:
+                    self._run(result)
+                except Exception:  # pragma: no cover
+                    pass
+        self._signer_instance = self._api_client_instance = None
+        self._account_api_instance = self._order_api_instance = None
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        if self._loop_thread is not None:
+            self._loop_thread.join(timeout=5)
+        self._loop.close()
+        self._loop = self._loop_thread = None
 
     def _send(self, coro, what: str) -> str | None:
         """Await an SDK order call, unwrapping its (tx, response, error) tuple.

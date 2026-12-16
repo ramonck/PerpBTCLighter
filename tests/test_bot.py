@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import io
 from decimal import Decimal as D
 import json
 from pathlib import Path
@@ -375,6 +377,50 @@ class ManualAndPauseTests(BotHarness):
         self.command('open', age=3600)
         self.cycle(point(-1, ut_side=1))
         self.assertIsNone(self.client.pos)
+
+
+class CheckModeTests(BotHarness):
+    def run_check(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.bot.run_once(check=True)
+        return json.loads(out.getvalue().strip().splitlines()[-1])
+
+    def test_check_reports_account_read_failure_with_credentials(self):
+        self.client._has_credentials = lambda: True
+        self.client.account_and_position = mock.Mock(side_effect=LighterError('account lookup failed: boom'))
+        report = self.run_check()
+        self.assertEqual(report['account'], 'error')
+        self.assertIn('boom', report['account_error'])
+        self.assertIsNone(report['usdc'])
+
+    def test_check_without_credentials_is_public_only(self):
+        self.client._has_credentials = lambda: False
+        self.client.account_and_position = mock.Mock(side_effect=LighterError('no credentials'))
+        report = self.run_check()
+        self.assertEqual(report['account'], 'no credentials')
+        self.assertNotIn('account_error', report)
+
+    def test_check_with_account_reports_balance(self):
+        report = self.run_check()
+        self.assertEqual(report['account'], 'ok')
+        self.assertEqual(report['usdc'], 100.0)
+        self.assertEqual(report['next_margin'], 60.0)
+
+
+class StopLookupTests(BotHarness):
+    def test_stop_index_lookup_retries_until_the_order_appears(self):
+        appear = [[], [], [dict(order_index=7, client_order_index=55, type='stop-loss',
+                                reduce_only=True)]]
+        self.client.open_orders = lambda: appear.pop(0) if appear else []
+        with mock.patch.object(lighter_bot.time, 'sleep') as sleep:
+            self.assertEqual(self.bot.find_stop_order(55), 7)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_stop_index_lookup_gives_up_quickly(self):
+        self.client.open_orders = lambda: []
+        with mock.patch.object(lighter_bot.time, 'sleep'):
+            self.assertIsNone(self.bot.find_stop_order(55))
 
 
 class SignalTests(unittest.TestCase):
