@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>perpbtclighter · relatório diário</title>
+<link rel="stylesheet" href="style.css">
+<script src="i18n.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>perpbtclighter · Lighter BTC/USDC</h1>
+      <h2 id="title" data-i18n="loading">Carregando…</h2>
+      <div class="sub" id="generated"></div>
+    </div>
+    <div class="controls">
+      <div class="lang" role="group" aria-label="Idioma / Language / Idioma">
+        <button type="button" data-lang="pt">PT</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+      </div>
+      <nav class="nav">
+        <button type="button" id="refresh" class="refresh" data-i18n="refresh">Atualizar agora</button>
+        <a id="prev" href="#" data-i18n="nav.prev">‹ Anterior</a>
+        <a id="today" href="#" data-i18n="nav.today">Hoje</a>
+        <a id="next" href="#" data-i18n="nav.next">Próximo ›</a>
+      </nav>
+      <div class="sub refresh-msg" id="refresh-msg" role="status" aria-live="polite"></div>
+    </div>
+  </header>
+  <p class="notes warn" id="note" hidden></p>
+  <section class="tiles" id="tiles"></section>
+  <section class="manual" id="manual" hidden>
+    <h3 data-i18n="manual.title">Operação manual</h3>
+    <p class="sub" data-i18n="manual.help">Os botões seguem a direção da EMA. O bot envia a ordem no próximo ciclo; o stop continua valendo. Pausar bloqueia novas entradas até retomar.</p>
+    <div class="manual-row">
+      <label><span data-i18n="manual.key">Senha de controle</span>
+        <input type="password" id="manual-key" autocomplete="off" spellcheck="false"></label>
+      <button type="button" id="manual-open" class="manual-btn"></button>
+      <button type="button" id="manual-close" class="manual-btn close" data-i18n="manual.close">Fechar posição</button>
+      <button type="button" id="manual-pause" class="manual-btn pause" data-i18n="manual.pause">Pausar entradas</button>
+      <button type="button" id="manual-resume" class="manual-btn resume" data-i18n="manual.resume">Retomar entradas</button>
+      <button type="button" id="manual-stop" class="manual-btn stop" data-i18n="manual.stop">Parar (fechar + pausar)</button>
+    </div>
+    <div class="sub" id="manual-msg" role="status" aria-live="polite"></div>
+  </section>
+  <div class="card" id="now" hidden><h3 data-i18n="card.now">Agora</h3><div id="now-body"></div></div>
+  <div class="card">
+    <h3 data-i18n="card.price">Preço e sinal EMA (velas de 15 min)</h3>
+    <div class="chart-wrap" id="price"></div>
+    <div class="legend">
+      <span><i class="sw long"></i><span data-i18n="legend.long">EMA LONG</span></span>
+      <span><i class="sw short"></i><span data-i18n="legend.short">EMA SHORT</span></span>
+      <span><i class="ln"></i><span data-i18n="legend.price">Preço BTC (fechamento 15 min)</span></span>
+      <span><b class="tri long">▲</b><b class="tri short">▼</b> <span data-i18n="legend.opens">abertura LONG / SHORT</span></span>
+      <span><b class="dot">●</b> <span data-i18n="legend.close">fechamento</span></span>
+    </div>
+  </div>
+  <div class="card"><h3 data-i18n="card.timeline">Linha do tempo</h3><div id="timeline"></div></div>
+  <div class="card">
+    <h3><span data-i18n="card.bars">Resultado realizado por dia</span> <span class="hint" data-i18n="card.bars.hint">(clique numa barra para abrir o dia)</span></h3>
+    <div class="chart-wrap" id="bars"></div>
+  </div>
+  <div class="card days">
+    <h3><span data-i18n="card.weeks">Resultado por semana</span> <span class="hint" data-i18n="card.weeks.hint">(segunda a domingo)</span></h3>
+    <div class="scroll">
+    <table>
+      <thead><tr><th data-i18n="th.week">Semana</th><th class="n" data-i18n="th.realized">Resultado realizado (USDC)</th>
+        <th class="n" data-i18n="th.fees">Taxas (USDC)</th><th class="n" data-i18n="th.opens">Aberturas</th>
+        <th class="n" data-i18n="th.closes">Fechamentos</th>
+        <th class="n" data-i18n="th.after">Resultado após taxas</th></tr></thead>
+      <tbody id="weeks"></tbody>
+    </table>
+    </div>
+  </div>
+  <div class="card days">
+    <h3 data-i18n="card.history">Histórico</h3>
+    <div class="scroll">
+    <table>
+      <thead><tr><th data-i18n="th.day">Dia</th><th class="n" data-i18n="th.result">Resultado (USDC)</th>
+        <th class="n" data-i18n="th.cum">Acumulado</th><th class="n" data-i18n="th.closes">Fechamentos</th>
+        <th class="n" data-i18n="th.opens">Aberturas</th>
+        <th class="n" data-i18n="th.signals">Sinais</th><th data-i18n="th.endside">EMA no fim</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+    </div>
+  </div>
+  <p class="notes" data-i18n="notes"></p>
+</main>
+<div class="tip" id="tip" hidden></div>
+</body>
+</html>
